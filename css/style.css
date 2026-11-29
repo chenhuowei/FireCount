@@ -641,7 +641,7 @@ body[data-theme="deep"] .bill-top { background: linear-gradient(150deg, #D95E12,
 .rp-toggle { display: flex; background: var(--card); border-radius: 12px; padding: 3px; box-shadow: var(--shadow); margin-bottom: 12px; }
 .rp-toggle button { flex: 1; padding: 8px 0; border-radius: 10px; font-size: 14px; color: var(--text-2); font-weight: 500; }
 .rp-toggle button.active { color: var(--brand); font-weight: 700; }
-.rp-kpis { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr); gap: 8px; margin-bottom: 12px; }
+.rp-kpis { display: grid; grid-template-columns: minmax(0, 4.5fr) minmax(0, 4fr) minmax(0, 3.5fr); gap: 8px; margin-bottom: 12px; }
 .rp-kpi { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 10px 6px; text-align: center; min-width: 0; overflow: hidden; }
 .rp-kpi .k { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 数字过长时可在卡片内左右滑动查看，不再省略 */

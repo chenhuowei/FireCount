@@ -12,7 +12,7 @@
 |---|---|
 | 项目代号 | FireCount |
 | 应用名 | 小伙记账 |
-| Android 包名 | `com.firecount` · versionCode 13 · versionName 1.1.3 |
+| Android 包名 | `com.firecount` · versionCode 14 · versionName 1.1.4 |
 | 环境 | minSdk 24 / targetSdk 34 |
 | 技术栈 | 原生 JavaScript SPA（无框架、无构建步骤，约 4000 行）+ 单 Activity WebView 壳 |
 | 运行时依赖 | 仅 SheetJS mini 0.20.3（XLSX 解析，Apache-2.0） |
@@ -31,7 +31,7 @@ npm install && npm test
 ```
 
 - 首次打开为空账本，点「载入演示数据」可生成近 3 个月示例账单与预算
-- Android APK：`cd android && ./build.sh`（详见 BUILD.md），产物按版本号命名：`小伙记账-1.1.3.apk`
+- Android APK：`cd android && ./build.sh`（详见 BUILD.md），产物按版本号命名：`小伙记账-1.1.4.apk`
 
 ---
 
@@ -255,6 +255,7 @@ npm test        # 全量 180 项（静态审查 + 核心/UI/APK/资源五套）
 
 | 版本 | 要点 |
 |---|---|
+| 1.1.4 | 账单跨月连续分页（首屏 30 个有账日期，不足自动补更早月份，顶部月份跟随可见最新记录）；CSV 转账导入回环；报表 KPI 三格比例 4.5:4:3.5；WebView UA 与版本号对齐；文档口径统一，lint 0 警告；180 项测试 |
 | 1.1.3 | 增量保存可靠性修复（FIFO 队列+3 次重试+失败不推进快照+20 次/2 分钟全量兜底、分页按整天）；全面审查整改：修复启动解析失败丢数据回归；批量导入单次落盘（消除浏览器 O(n²)）；导入自动建账本+日期/形状校验；HTML 属性转义与 confirm 默认转义；WebDAV https 强制校验；写失败状态回传 JS 强制全量兜底；delta 失败标志仅由全量写清除（防竞态漏自愈）；Java 写队列加锁防竞态；PIN 同步拉伸 5000 轮兼容旧哈希；去 ES2020 语法兼容老 WebView；版本单一来源脚本、eslint/CI；清理死样式与测试文档；180 项测试 |
 | 1.1.2 | 账单列表分页（每页30条加载更多）；SQLite 增量保存（记录快照 diff，按 upserts/deletes 增量写，替代全表重建）；报表 KPI 改为三格 5:4:3（笔数/天数合并、左对齐、大额横滑）；计算器布局调整（OK跨两行、C短按删一位长按清空、0与.换位） |
 | 1.1.1 | 性能优化：XLSX 解析库按需加载（首屏减约 60% JS）；关闭生产版 WebView 远程调试；修复玻璃主题账单项透出左滑按钮颜色、报表每月天数多算 1 天的问题 |
