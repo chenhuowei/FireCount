@@ -27,11 +27,12 @@ test('boot 后默认页为账单页', () => {
   App.boot();
   eq(App.page, 'bills');
 });
-test('底部 Tab 渲染 3 项：报表/账单/我的', () => {
+test('底部 Tab 渲染 3 项：洞察/账单/我的', () => {
   App.renderTabbar('report');
   const tabs = [...doc.querySelectorAll('#tabbar [data-t]')].map(b => b.dataset.t);
   eq(tabs.length, 3, '应有 3 个 Tab');
   eq(tabs.join(','), 'report,bills,mine');
+  ok(doc.querySelector('#tabbar [data-t="report"]').textContent.includes('洞察'), '报表 Tab 应更名为洞察');
 });
 test('账单页激活时中间按钮变「记一笔」', () => {
   App.renderTabbar('bills');
@@ -115,6 +116,74 @@ test('三模式均可渲染主体', () => {
     ok(main().innerHTML.includes('rp-kpis'), mode + ' 应渲染 KPI');
   }
 });
+/* ============ 洞察页 ============ */
+suite('洞察 · 功能模块');
+test('月模式：趋势图 / 消费脉冲 / 近30天热力 / 近12个月热力 / 数据小结', () => {
+  resetState(); S.seedDemo();
+  ViewsReport.range = { mode: 'month', month: null, year: null, start: null, end: null };
+  ViewsReport.pulseG = 'day';
+  ViewsReport.render(header(), main());
+  const html = main().innerHTML;
+  ok(html.includes('id="rpHeat"') && html.includes('hm-week'), '应渲染消费热力日历');
+  eq(main().querySelectorAll('#rpHeat .hm-cell[data-hm]').length, 30, '消费热力日历应为近 30 天');
+  ok(html.includes('近 30 天'), '热力日历标题应标近 30 天');
+  ok(html.includes('id="rpYearGrid"') && html.includes('ins-year-months'), '应渲染近 12 个月热力图');
+  ok(html.includes('近 12 个月热力图'), '标题应为近 12 个月热力图');
+  ok(html.includes('id="pulseCanvas"') && html.includes('ins-ptab'), '应渲染消费脉冲');
+  eq(main().querySelectorAll('.ins-trend .ins-col').length, 6, '近 6 月趋势应有 6 组柱');
+  eq(main().querySelectorAll('.ins-stories .ins-story').length, 6, '应有 6 张数据小结卡');
+  eq(main().querySelectorAll('.ins-rank-card .rank-row').length > 0, true, '应渲染分类排行');
+  ok(html.indexOf('分类排行') < html.indexOf('近 6 个月趋势'), '近 6 个月趋势应位于分类排行之后');
+  ok(!html.includes('轨道') && !html.includes('星图') && !html.includes('最亮'), '不应出现参考模板术语');
+});
+test('按年 / 自定义 / 全部 均渲染近 12 个月热力图', () => {
+  resetState(); S.seedDemo();
+  const now = new Date();
+  const pad2 = n => String(n).padStart(2, '0');
+  const ymd = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  const today = ymd(now);
+  const start12 = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364));
+  ViewsReport.range = { mode: 'year', year: 2026 };
+  ViewsReport.render(header(), main());
+  let html = main().innerHTML;
+  ok(html.includes('data-k="' + start12 + '"') && html.includes('data-k="' + today + '"'), '近 12 个月热力图应覆盖滚动 365 天');
+  eq(main().querySelectorAll('#yearMonths span').length, 12, '应有 12 个月标签');
+  ViewsReport.range = { mode: 'custom', start: '2026-03-05', end: '2026-03-20' };
+  ViewsReport.render(header(), main());
+  ok(main().innerHTML.includes('id="rpYearGrid"'), '自定义区间应渲染洞察');
+  ViewsReport.range = { mode: 'all', month: null, year: null, start: null, end: null };
+  ViewsReport.render(header(), main());
+  html = main().innerHTML;
+  ok(html.includes('id="rpHeat"') && html.includes('id="rpYearGrid"'), '全部模式应渲染洞察');
+});
+test('消费脉冲：按日(60日) / 按星期(8周) / 按月(6个月)切换', () => {
+  resetState(); S.seedDemo();
+  ViewsReport.range = { mode: 'month', month: null, year: null, start: null, end: null };
+  ViewsReport.pulseG = 'day';
+  ViewsReport.render(header(), main());
+  eq(ViewsReport._pulseData.length, 60, '按日应为最近 60 天');
+  ok(ViewsReport._pulseData[59].label === (new Date().getMonth() + 1) + '/' + new Date().getDate(), '最后一格应为今天');
+  ok(main().innerHTML.includes('最近 60 天'), '标题应显示最近 60 天');
+  const weekTab = main().querySelector('#pulseTabs [data-g="week"]');
+  ok(weekTab, '应有按星期切换按钮');
+  weekTab.onclick();
+  eq(ViewsReport.pulseG, 'week', '应切到按星期');
+  eq(ViewsReport._pulseData.length, 8, '按星期应为最近 8 周');
+  ok(main().innerHTML.includes('最近 8 周'), '标题应显示最近 8 周');
+  let active = main().querySelector('#pulseTabs .ins-ptab.on');
+  ok(active && active.dataset.g === 'week', '按星期应高亮');
+  const monthTab = main().querySelector('#pulseTabs [data-g="month"]');
+  ok(monthTab, '应有按月切换按钮');
+  monthTab.onclick();
+  eq(ViewsReport.pulseG, 'month', '应切到按月');
+  eq(ViewsReport._pulseData.length, 6, '按月应为最近 6 个月');
+  ok(ViewsReport._pulseData[5].tip === new Date().getFullYear() + '年' + (new Date().getMonth() + 1) + '月', '最后一格应为本月');
+  ok(main().innerHTML.includes('最近 6 个月'), '标题应显示最近 6 个月');
+  active = main().querySelector('#pulseTabs .ins-ptab.on');
+  ok(active && active.dataset.g === 'month', '按月应高亮');
+  ViewsReport.pulseG = 'day';
+});
+
 test('区间统计与月统计口径一致', () => {
   resetState(); S.seedDemo();
   const m = App.viewMonth || fmt.curMonth();

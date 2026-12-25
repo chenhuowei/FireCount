@@ -1,13 +1,19 @@
 /* ============================================================
- * * 报表页：
- *   三种时间范围：按月（默认当前月）/ 按年 / 自定义日期区间（精确到日）
- *   分类占比环形图 + 分类排行 + 收支趋势折线 + KPI
+ * 洞察页（原报表）：
+ *   时间范围：按月 / 按年 / 自定义 / 全部
+ *   模块：消费脉冲（按日最近60日/按星期最近8星期/按月最近6个月）·
+ *   消费热力日历 · 近 12 个月热力图 · 分类排行 · 近 6 个月趋势 · 数据小结
  * ============================================================ */
 "use strict";
 
 const ViewsReport = {
   type: "expense",   // 当前查看支出/收入
+  pulseG: "day",     // 消费脉冲：day=最近60日 | week=最近8星期 | month=最近6个月
   range: { mode: "month", month: null, year: null, start: null, end: null }, // 查询范围
+  _pulseData: null,
+  _pulseGeom: null,
+  _yearDaily: null,
+  _yearDefTip: "",
 
   /* 计算当前范围的 [start,end] 与标题 */
   resolve() {
@@ -43,7 +49,7 @@ const ViewsReport = {
   },
 
   shiftMonth(delta) {
-    // 报表月模式自治：改 range.month 并局部刷新（不走 App.shiftMonth，
+    // 洞察月模式自治：改 range.month 并局部刷新（不走 App.shiftMonth，
     // 那会按 App.page 重渲染，且依赖已废弃的全局 viewMonth）
     const y = +this.range.month.slice(0, 4), m = +this.range.month.slice(5, 7);
     const d = new Date(y, m - 1 + delta, 1);
@@ -97,7 +103,6 @@ const ViewsReport = {
       UI.$("#rPrev").onclick = () => this.shiftMonth(-1);
       UI.$("#rNext").onclick = () => this.shiftMonth(1);
       UI.$("#rTitle").onclick = () => UI.periodPicker("month", this.range.month, v => { this.range.month = v; this.refreshBody(); });
-      // range.month 自治：首次为 null 时 resolve() 会用当前月
     } else if (this.range.mode === "year") {
       nav.innerHTML =
         '<button id="rPrev">' + UI.svg("left", 14) + '</button><div class="m" id="rTitle" style="cursor:pointer">' + R.title + '</div><button id="rNext">' + UI.svg("right", 14) + "</button>";
@@ -133,20 +138,26 @@ const ViewsReport = {
     // 一次取回区间记录，后续统计全部基于同一集合派生（避免重复扫全表）
     const all = Store.rangeRecords(R.start, R.end);
     let inSum = 0, outSum = 0;
-    const catMap = new Map(), daySet = new Set();
+    const catMap = new Map(), daySet = new Set(), recsDaySet = new Set();
     const recs = [];
     for (const r of all) {
-      daySet.add(r.date.slice(0, 10));
+      const d = r.date.slice(0, 10);
+      daySet.add(d);
       if (r.type === "income") inSum += r.amount;
       else if (r.type === "expense") outSum += r.amount;
       if (r.type !== t) continue;
       recs.push(r);
+      recsDaySet.add(d);
       const c = Store.category(r.categoryId) || { id: "__uncat", name: "未分类", icon: "❓", color: "#94A3B8" };
       if (!catMap.has(c.id)) catMap.set(c.id, { cat: c, amount: 0, count: 0 });
       const e = catMap.get(c.id); e.amount += r.amount; e.count++;
     }
     const sum = { in: Math.round(inSum * 100) / 100, out: Math.round(outSum * 100) / 100, balance: Math.round((inSum - outSum) * 100) / 100 };
     const entries = [...catMap.values()].map(e => ({ ...e, amount: Math.round(e.amount * 100) / 100 })).sort((a, b) => b.amount - a.amount);
+    const totalSel = t === "expense" ? sum.out : sum.in;
+    const typeColor = this._themeColor(t === "income" ? "--income" : "--expense", t === "income" ? "#2BB673" : "#FF5E3A");
+    const typeRgb = this._hexToRgb(typeColor);
+    const focusM = this._focusMonth(R);
 
     /* KPI */
     const maxOne = recs.length ? Math.max(...recs.map(r => r.amount)) : 0;
@@ -160,7 +171,7 @@ const ViewsReport = {
 
     let html =
       '<div class="rp-kpis">' +
-        kpi("总" + (t === "expense" ? "支出" : "收入"), cur + fmt.money(t === "expense" ? sum.out : sum.in)) +
+        kpi("总" + (t === "expense" ? "支出" : "收入"), cur + fmt.money(totalSel)) +
         kpi("最高单笔", cur + fmt.money(maxOne)) +
         '<div class="rp-kpi rp-kpi-combo">' +
           '<div class="kc-row"><span class="kc-k">笔数</span><span class="kc-v">' + recs.length + "</span></div>" +
@@ -168,51 +179,42 @@ const ViewsReport = {
         "</div>" +
       "</div>";
 
-    /* 饼图 + 图例 */
-    const top = entries.slice(0, 8);
-    const rest = entries.slice(8);
-    const pieEntries = top.map(e => ({ label: e.cat.name, value: e.amount, color: e.cat.color }));
-    if (rest.length) pieEntries.push({ label: "其他", value: rest.reduce((s, e) => s + e.amount, 0), color: "#94A3B8" });
-    html +=
-      '<div class="card"><canvas id="rpPie" class="chart" data-h="230" data-center="' + (t === "expense" ? "总支出" : "总收入") + '"></canvas>' +
-      '<div class="rp-legend">' +
-        (entries.length ? entries.slice(0, 10).map(e =>
-          '<div class="lg"><span class="dot" style="background:' + e.cat.color + '"></span>' +
-          '<span class="nm" style="display:inline-flex;align-items:center;gap:5px">' + UI.catIcon(e.cat, "rp-ico") + " " + UI.escape(e.cat.name) + "</span>" +
-          '<span class="ct">' + e.count + "笔</span>" +
-          '<span class="amt">' + cur + fmt.money(e.amount) + "</span></div>"
-        ).join("") : '<div style="text-align:center;color:var(--text-3);padding:10px 0">该范围内暂无' + (t === "expense" ? "支出" : "收入") + "账单</div>") +
-      "</div></div>";
+    /* 消费脉冲 */
+    const pulse = this._pulseSeries(t);
+    this._pulseData = pulse;
+    html += this._pulseCard(t, pulse, typeColor);
 
-    /* 趋势折线：月模式展示近6个月；年/自定义模式展示区间内按月聚合（跨度过大则省略） */
-    let lineBlock = "";
-    const monthDiff = (new Date(R.end + "T00:00:00").getFullYear() - new Date(R.start + "T00:00:00").getFullYear()) * 12
-      + (new Date(R.end + "T00:00:00").getMonth() - new Date(R.start + "T00:00:00").getMonth()) + 1;
-    if (this.range.mode === "all") {
-      // 全部模式无时间轴，不显示折线
-    } else if (this.range.mode === "month") {
-      const tr = Store.trend(6);
-      lineBlock = this._lineCard("收支趋势 · 近 6 个月", tr);
-    } else if (monthDiff <= 24) {
-      const tr = this._trendBetween(R.start, R.end);
-      lineBlock = this._lineCard("收支趋势 · 区间按月", tr);
-    }
-    html += lineBlock;
+    /* 消费热力日历（近 30 天） */
+    html += this._heatCalendarCard(t, typeRgb);
+
+    /* 近 12 个月热力图 */
+    html += this._yearHeatCard(t, typeRgb, cur);
 
     /* 分类排行 */
-    const maxAmt = entries.length ? (entries[0].amount || 0) : 0;
-    // 防御：总额为 0（如只有 0 元账单）时避免除零产生 NaN
-    const barPct = amt => (maxAmt > 0 ? Math.max(4, (amt / maxAmt) * 100) : 4);
+    const maxAmt = entries.length ? entries[0].amount : 0;
+    const barPct = amt => (maxAmt > 0 ? Math.max(4, Math.round(amt / maxAmt * 100)) : 4);
     html +=
-      '<div class="card" style="padding:8px 2px 12px"><div class="sec-title" style="padding:4px 14px 4px">' + (t === "expense" ? "支出" : "收入") + "排行</div>" +
-      (entries.length ? entries.slice(0, 12).map((e, i) =>
-        '<div class="rank-row"><span class="rk">' + (i + 1) + "</span>" + UI.catIcon(e.cat, "rk-ico") + '<span class="rn">' + UI.escape(e.cat.name) + "</span>" +
-        '<span class="bar-zone"><i class="bar" style="width:' + barPct(e.amount) + '%"></i></span>' +
-        '<span class="amt">' + fmt.money(e.amount) + "</span></div>"
-      ).join("") : '<div style="text-align:center;color:var(--text-3);padding:16px 0">暂无数据</div>') +
+      '<div class="sec-title ins-sec"><span>分类排行</span><small>' + entries.length + ' 个分类</small></div>' +
+      '<div class="card ins-rank-card">' +
+      (entries.length ? entries.slice(0, 12).map((e, i) => {
+        const safe = this._safeColor(e.cat.color);
+        return '<div class="rank-row"><span class="rk">' + (i + 1) + '</span>' +
+          '<span class="rk-ic" style="background:' + this._tint(safe, .15) + '">' + UI.catIcon(e.cat, "rk-ico") + "</span>" +
+          '<span class="rn">' + UI.escape(e.cat.name) + "</span>" +
+          '<span class="bar-zone"><i class="bar" style="width:' + barPct(e.amount) + '%;background:linear-gradient(90deg,' + safe + ',' + this._tint(safe, .45) + ')"></i></span>' +
+          '<span class="amt">' + cur + fmt.money(e.amount) + "</span></div>";
+      }).join("") : '<div style="text-align:center;color:var(--text-3);padding:16px 0">暂无数据</div>') +
       "</div>";
 
+    /* 近 6 个月趋势（柱状图，位于分类排行之后） */
+    html += this._trendCard(focusM);
+
+    /* 数据小结（6 张洞察卡） */
+    html += '<div class="sec-title ins-sec"><span>数据小结</span><small>' + (t === "expense" ? "支出" : "收入") + "观察</small></div>" +
+      this._storiesHtml(R, t, cur, recs, entries, recsDaySet, totalSel);
+
     host.innerHTML = html;
+
     // 记账天数点击：显示记账天数与总天数的起止时间
     const daysEl = UI.$("#kpiDays");
     if (daysEl) daysEl.onclick = () => {
@@ -223,22 +225,56 @@ const ViewsReport = {
       UI.sheet({ title: "记账天数说明", subLevel: 1 }).body.innerHTML =
         '<div class="days-note">' +
         '<div class="dn-row"><span class="dn-k">记账天数</span><span class="dn-v">' + dayCount + ' 天</span></div>' +
-        '<div class="dn-row"><span class="dn-k">　└ 从</span><span class="dn-v">' + (daySet ? [...daySet].sort()[0] : R.start) + '</span></div>' +
-        '<div class="dn-row"><span class="dn-k">　└ 到</span><span class="dn-v">' + (daySet ? [...daySet].sort().pop() : R.end) + '</span></div>' +
+        '<div class="dn-row"><span class="dn-k">　└ 从</span><span class="dn-v">' + (daySet.size ? [...daySet].sort()[0] : R.start) + '</span></div>' +
+        '<div class="dn-row"><span class="dn-k">　└ 到</span><span class="dn-v">' + (daySet.size ? [...daySet].sort().pop() : R.end) + '</span></div>' +
         '<div class="dn-row"><span class="dn-k">总天数</span><span class="dn-v">' + spanDays + ' 天</span></div>' +
         '<div class="dn-row"><span class="dn-k">　└ 从</span><span class="dn-v">' + sd + '</span></div>' +
         '<div class="dn-row"><span class="dn-k">　└ 到</span><span class="dn-v">' + ed + '</span></div>' +
         '<div class="dn-tip">记账天数 = 该期间内有账单的天数（含转账）；总天数 = 该期间的总天数；笔数仅统计当前分析的收支类型</div>' +
         '</div>';
     };
-    Charts.pie(UI.$("#rpPie"), pieEntries);
-    if (lineBlock) {
-      const tr = this.range.mode === "month" ? Store.trend(6) : this._trendBetween(R.start, R.end);
-      Charts.line(UI.$("#rpLine"), tr.map(x => x.label), [
-        { name: "支出", color: "#FF5E3A", values: tr.map(x => x.out) },
-        { name: "收入", color: "#2BB673", values: tr.map(x => x.in) }
-      ]);
+
+    // 月历热力格点击：查看该日汇总
+    const hmHost = UI.$("#rpHeat");
+    if (hmHost) hmHost.onclick = e => {
+      const cell = e.target && e.target.closest ? e.target.closest(".hm-cell") : null;
+      if (!cell || !cell.dataset.hm) return;
+      if (!cell.dataset.amt) {
+        UI.toast(this._dateLabel(cell.dataset.hm) + " 暂无" + (t === "expense" ? "支出" : "收入"));
+        return;
+      }
+      this._dayDetail(cell.dataset.hm, cell.dataset.amt, cell.dataset.cnt, t);
+    };
+
+    // 近 12 个月热力格：悬停提示 + 点击查看当日
+    const ygrid = UI.$("#rpYearGrid");
+    if (ygrid) {
+      const tip = UI.$("#yearHeatTip");
+      const defTip = this._yearDefTip || "";
+      ygrid.onpointerover = e => {
+        const cell = e.target && e.target.closest ? e.target.closest(".ycell") : null;
+        if (!cell || !tip || cell.dataset.in !== "1") return;
+        tip.textContent = cell.dataset.k + " · " + cur + (cell.dataset.amt || "0.00");
+      };
+      ygrid.onpointerleave = () => { if (tip) tip.textContent = defTip; };
+      ygrid.onclick = e => {
+        const cell = e.target && e.target.closest ? e.target.closest(".ycell") : null;
+        if (!cell || cell.dataset.in !== "1") return;
+        if (!cell.dataset.amt) {
+          UI.toast(cell.dataset.k + " 暂无" + (t === "expense" ? "消费" : "收入"));
+          return;
+        }
+        this._dayDetail(cell.dataset.k, cell.dataset.amt, cell.dataset.cnt, t);
+      };
     }
+
+    // 消费脉冲：绘制 + 切换 tab + 悬停提示
+    this._bindPulse(t, typeColor, cur);
+    UI.$$("#pulseTabs .ins-ptab").forEach(b => b.onclick = () => {
+      if (this.pulseG === b.dataset.g) return;
+      this.pulseG = b.dataset.g;
+      this.refreshBody();
+    });
 
     function kpi(k, v) {
       // 按可见文本长度自适应字号：大额数字不撑破四列网格
@@ -249,28 +285,408 @@ const ViewsReport = {
     }
   },
 
-  _lineCard(title, tr) {
-    return '<div class="card" style="padding:12px 6px 8px">' +
-      '<div class="sec-title" style="padding:0 10px 8px">' + title + "</div>" +
-      '<canvas id="rpLine" class="chart" data-h="180"></canvas>' +
-      '<div style="display:flex;justify-content:center;gap:18px;padding:8px 0 4px;font-size:12px;color:var(--text-2)">' +
-      '<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#FF5E3A;margin-right:5px"></i>支出</span>' +
-      '<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#2BB673;margin-right:5px"></i>收入</span></div></div>';
+  /* 焦点月份：按月=所选月；其它范围优先区间内最近有账单的月份 */
+  _focusMonth(R) {
+    if (this.range.mode === "month") return R.start.slice(0, 7);
+    const todayM = fmt.curMonth();
+    if (R.start <= todayM + "-01" && R.end >= todayM + "-01") return todayM;
+    let latest = "";
+    for (const r of Store.rangeRecords(R.start, R.end)) {
+      const m = r.date.slice(0, 7);
+      if (m > latest && m <= todayM) latest = m;
+    }
+    if (latest) return latest;
+    if (R.start > fmt.YMD(new Date())) return R.start.slice(0, 7);
+    return R.end.slice(0, 7);
   },
 
-  /* 区间内按自然月聚合收支 */
-  _trendBetween(start, end) {
-    const out = [];
-    let d = new Date(start.slice(0, 7) + "-01T00:00:00");
-    const endM = end.slice(0, 7);
-    let guard = 0;
-    while (guard++ < 300) {
+  _themeColor(varName, fallback) {
+    try {
+      const v = (getComputedStyle(document.body).getPropertyValue(varName) || "").trim();
+      if (/^#[0-9a-fA-F]{3,6}$/.test(v)) return v;
+    } catch (e) { /* ignore */ }
+    return fallback;
+  },
+  _hexToRgb(hex) {
+    let h = String(hex || "").replace("#", "");
+    if (h.length === 3) h = h.split("").map(x => x + x).join("");
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return "255,94,58";
+    const n = parseInt(h, 16);
+    return ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255);
+  },
+  _tint(hex, a) {
+    const rgb = this._hexToRgb(hex);
+    return "rgba(" + rgb + "," + a + ")";
+  },
+  _safeColor(hex) {
+    const s = String(hex || "").trim();
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s : "#FF7A2E";
+  },
+
+  /* 近 6 个月趋势柱图（收入 / 支出） */
+  _trendCard(focusM) {
+    const [ay, am] = focusM.split("-").map(Number);
+    const cols = [];
+    let mx = 1;
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(ay, am - 1 - i, 1);
       const m = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-      const sum = Store.monthSummary(m);
-      out.push({ month: m, label: (d.getMonth() + 1) + "月", in: sum.in, out: sum.out });
-      if (m === endM) break;
-      d.setMonth(d.getMonth() + 1);
+      const s = Store.monthSummary(m);
+      cols.push({ label: (d.getMonth() + 1) + "月", in: s.in, out: s.out });
+      if (s.in > mx) mx = s.in;
+      if (s.out > mx) mx = s.out;
     }
-    return out;
+    return '<div class="sec-title ins-sec"><span>近 6 个月趋势</span><small>收入 / 支出</small></div>' +
+      '<div class="card ins-trend">' +
+      '<div class="ins-cols">' + cols.map(c =>
+        '<div class="ins-col"><div class="ins-bars">' +
+          '<div class="ins-bar inc" style="height:' + (c.in > 0 ? Math.max(2, c.in / mx * 100).toFixed(1) : 0) + '%"></div>' +
+          '<div class="ins-bar exp" style="height:' + (c.out > 0 ? Math.max(2, c.out / mx * 100).toFixed(1) : 0) + '%"></div>' +
+        '</div><div class="ins-tl">' + c.label + "</div></div>"
+      ).join("") + "</div>" +
+      '<div class="ins-legend"><span><i class="inc"></i>收入</span><span><i class="exp"></i>支出</span></div>' +
+      "</div>";
+  },
+
+  /* 消费脉冲数据：按日=最近 60 日 / 按星期=最近 8 星期 / 按月=最近 6 个月 */
+  _pulseSeries(t) {
+    const now = new Date();
+    const pad2 = n => String(n).padStart(2, "0");
+    const utc = ymd => Date.parse(ymd + "T00:00:00Z");
+    const todayStr = fmt.YMD(now);
+    const todayMs = utc(todayStr);
+    const recs = Store.bookRecords().filter(r => r.type === t);
+    const arr = [];
+    if (this.pulseG === "week") {
+      // 最近 8 星期（本周一为最后一格；周一~周日为一周）
+      const dow = (now.getDay() + 6) % 7;
+      const monStr = fmt.YMD(new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow));
+      const monMs = utc(monStr);
+      const startMs = monMs - 7 * 7 * 86400000;
+      for (let i = 0; i < 8; i++) {
+        const sMs = startMs + i * 7 * 86400000;
+        const sd = new Date(sMs), ed = new Date(sMs + 6 * 86400000);
+        const label = (sd.getUTCMonth() + 1) + "/" + sd.getUTCDate();
+        const tip = (sd.getUTCMonth() + 1) + "/" + sd.getUTCDate() + "~" + (ed.getUTCMonth() + 1) + "/" + ed.getUTCDate();
+        arr.push({ label: label, tip: tip, v: 0, cnt: 0 });
+      }
+      for (const r of recs) {
+        const rMs = utc(r.date.slice(0, 10));
+        if (!isFinite(rMs)) continue;
+        const diff = Math.floor((rMs - startMs) / 86400000);
+        if (diff < 0 || diff >= 56) continue;
+        const idx = Math.floor(diff / 7);
+        arr[idx].v += r.amount; arr[idx].cnt++;
+      }
+      return arr;
+    }
+    if (this.pulseG === "month") {
+      // 最近 6 个月（含本月）
+      const idxMap = new Map();
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const mkey = d.getFullYear() + "-" + pad2(d.getMonth() + 1);
+        arr.push({ label: (d.getMonth() + 1) + "月", tip: d.getFullYear() + "年" + (d.getMonth() + 1) + "月", v: 0, cnt: 0 });
+        idxMap.set(mkey, arr.length - 1);
+      }
+      for (const r of recs) {
+        const idx = idxMap.get(r.date.slice(0, 7));
+        if (idx == null) continue;
+        arr[idx].v += r.amount; arr[idx].cnt++;
+      }
+      return arr;
+    }
+    // 按日：最近 60 日（含今天）
+    const startMs = todayMs - 59 * 86400000;
+    for (let i = 0; i < 60; i++) {
+      const d = new Date(startMs + i * 86400000);
+      const label = (d.getUTCMonth() + 1) + "/" + d.getUTCDate();
+      const tip = (d.getUTCMonth() + 1) + "月" + d.getUTCDate() + "日";
+      arr.push({ label: label, tip: tip, v: 0, cnt: 0 });
+    }
+    for (const r of recs) {
+      const rMs = utc(r.date.slice(0, 10));
+      if (!isFinite(rMs)) continue;
+      const idx = Math.round((rMs - startMs) / 86400000);
+      if (idx < 0 || idx >= 60) continue;
+      arr[idx].v += r.amount; arr[idx].cnt++;
+    }
+    return arr;
+  },
+
+  _pulseCard(t, data, color) {
+    let peakIdx = 0;
+    for (let i = 1; i < data.length; i++) if (data[i].v > data[peakIdx].v) peakIdx = i;
+    const mx = data.length ? data[peakIdx].v : 0;
+    const active = data.filter(x => x.v > 0).length;
+    const word = t === "income" ? "收入" : "消费";
+    const meta = this.pulseG === "week"
+      ? { unit: "周", period: "最近 8 周" }
+      : this.pulseG === "month"
+        ? { unit: "个月", period: "最近 6 个月" }
+        : { unit: "天", period: "最近 60 天" };
+    const tabs = [["day", "按日"], ["week", "按星期"], ["month", "按月"]].map(([g, l]) =>
+      '<button class="ins-ptab' + (this.pulseG === g ? " on" : "") + '" data-g="' + g + '">' + l + "</button>").join("");
+    const peakTxt = fmt.money(mx);
+    return '<div class="sec-title ins-sec"><span>' + (t === "income" ? "收入脉冲" : "消费脉冲") + '</span><small>' + meta.period + '</small></div>' +
+      '<div class="card ins-pulse-card">' +
+        '<div class="ins-pulse-head"><span class="ins-pulse-pl">峰值 ' + Store.s.settings.currency + peakTxt + "</span>" +
+        '<div class="ins-pulse-tabs" id="pulseTabs">' + tabs + "</div></div>" +
+        '<div class="ins-pulse-wrap" style="--pulse-color:' + color + '">' +
+          '<canvas id="pulseCanvas" class="chart" data-h="136"></canvas>' +
+          '<div class="ins-pulse-tip" id="pulseTip"></div>' +
+        "</div>" +
+        '<div class="ins-pulse-foot"><span>' + active + " " + meta.unit + "有" + word + "</span>" +
+        "<span>" + (mx > 0 ? "峰值在 " + UI.escape(data[peakIdx].tip || data[peakIdx].label) : "暂无" + word) + "</span></div>" +
+      "</div>";
+  },
+
+  _bindPulse(t, color, cur) {
+    const canvas = UI.$("#pulseCanvas");
+    const data = this._pulseData || [];
+    if (!canvas) return;
+    const g = Charts.pulse(canvas, data, color);
+    this._pulseGeom = g;
+    const tip = UI.$("#pulseTip");
+    if (canvas.addEventListener) {
+      canvas.addEventListener("pointermove", e => {
+        if (!g || !data.length || !tip) return;
+        const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0 };
+        let idx = Math.floor(((e.clientX || 0) - rect.left - g.padL) / (g.step || 1));
+        if (idx < 0) idx = 0;
+        if (idx >= data.length) idx = data.length - 1;
+        const d = data[idx];
+        tip.innerHTML = UI.escape(d.tip || d.label) + " · <b>" + cur + fmt.money(d.v) + "</b>";
+        tip.style.left = g.xs[idx] + "px";
+        tip.style.top = (g.by - g.hs[idx] - 4) + "px";
+        tip.style.opacity = 1;
+      });
+      canvas.addEventListener("pointerleave", () => { if (tip) tip.style.opacity = 0; });
+    }
+  },
+
+  /* 消费热力日历（近 30 天，7 列日历格） */
+  _heatCalendarCard(t, rgb) {
+    const now = new Date();
+    const todayStr = fmt.YMD(now);
+    const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+    const startStr = fmt.YMD(startDate);
+    const daily = new Map();
+    for (const r of Store.bookRecords()) {
+      if (r.type !== t) continue;
+      const k = r.date.slice(0, 10);
+      if (k < startStr || k > todayStr) continue;
+      const e = daily.get(k);
+      if (e) { e.amount += r.amount; e.count++; }
+      else daily.set(k, { amount: r.amount, count: 1 });
+    }
+    let max = 0;
+    for (const e of daily.values()) if (e.amount > max) max = e.amount;
+    const lvOf = v => {
+      if (!(v > 0) || !(max > 0)) return 0;
+      return Math.min(5, Math.max(1, Math.ceil(Math.pow(v / max, .6) * 5)));
+    };
+    const first = startDate.getDay();
+    let cells = "";
+    for (let i = 0; i < first; i++) cells += '<div class="hm-cell blank"></div>';
+    for (let i = 0; i < 30; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29 + i);
+      const key = fmt.YMD(d);
+      const label = (d.getMonth() + 1) + "/" + d.getDate();
+      const e = daily.get(key);
+      const lv = e ? lvOf(e.amount) : 0;
+      cells += '<div class="hm-cell' + (lv ? " l" + lv : "") + (key === todayStr ? " today" : "") + '" data-hm="' + key + '"' +
+        (e ? ' data-amt="' + fmt.money(e.amount) + '" data-cnt="' + e.count + '"' : "") + ">" +
+        '<span class="hm-d">' + label + "</span>" +
+        (e ? '<span class="hm-v">' + this._hmCompact(e.amount) + "</span>" : "") + "</div>";
+    }
+    const title = t === "income" ? "收入热力日历" : "消费热力日历";
+    const hint = t === "income" ? "颜色越深，当天收入越多" : "颜色越深，当天支出越多";
+    const short = s => (+s.slice(5, 7)) + "/" + (+s.slice(8, 10));
+    return '<div class="sec-title ins-sec"><span>' + title + '</span><small>近 30 天 · ' + short(startStr) + "~" + short(todayStr) + '</small></div>' +
+      '<div class="card hm-card" style="--hm-rgb:' + rgb + '">' +
+        '<div class="hm-wrap" id="rpHeat">' +
+          '<div class="hm-week"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>' +
+          '<div class="hm-grid">' + cells + "</div>" +
+          '<div class="hm-legend"><span>少</span><i></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><i class="l5"></i><span>多</span></div>' +
+        "</div>" +
+        '<div class="hm-hint">' + hint + "</div>" +
+      "</div>";
+  },
+
+  /* 近 12 个月热力图（GitHub 周格风格，7 行 × 周列，滚动 365 天） */
+  _yearHeatCard(t, rgb, cur) {
+    const now = new Date();
+    const pad2 = n => String(n).padStart(2, "0");
+    const todayStr = fmt.YMD(now);
+    const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364);
+    const startStr = fmt.YMD(startDate);
+    const utc = s => Date.parse(s + "T00:00:00Z");
+    const startMs = utc(startStr), todayMs = utc(todayStr);
+    const daily = new Map();
+    for (const r of Store.bookRecords()) {
+      if (r.type !== t) continue;
+      const k = r.date.slice(0, 10);
+      if (k < startStr || k > todayStr) continue;
+      const e = daily.get(k);
+      if (e) { e.amount += r.amount; e.count++; }
+      else daily.set(k, { amount: r.amount, count: 1 });
+    }
+    this._yearDaily = daily;
+    let total = 0, active = 0, max = 0;
+    for (const e of daily.values()) {
+      total += e.amount;
+      active++;
+      if (e.amount > max) max = e.amount;
+    }
+    const lvOf = v => {
+      if (!(v > 0) || !(max > 0)) return 0;
+      return Math.min(4, Math.max(1, Math.ceil(Math.pow(v / max, .55) * 4)));
+    };
+    const startDow = new Date(startMs).getUTCDay();
+    const gridStartMs = startMs - ((startDow + 6) % 7) * 86400000;
+    const todayDow = new Date(todayMs).getUTCDay();
+    const gridEndMs = todayMs + (6 - ((todayDow + 6) % 7)) * 86400000;
+    const cols = Math.round((gridEndMs - gridStartMs) / 86400000 / 7) + 1;
+    let cells = "";
+    for (let i = 0; i < cols * 7; i++) {
+      const ms = gridStartMs + i * 86400000;
+      const d = new Date(ms);
+      const k = d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
+      const inRange = ms >= startMs && ms <= todayMs;
+      const e = inRange ? daily.get(k) : null;
+      const lv = e ? lvOf(e.amount) : 0;
+      const cls = "ycell" + (lv ? " yl" + lv : "") + (inRange && k === todayStr ? " today" : "") + (inRange ? "" : " out");
+      cells += '<div class="' + cls + '" data-k="' + k + '" data-in="' + (inRange ? "1" : "0") + '"' +
+        (e ? ' data-amt="' + fmt.money(e.amount) + '" data-cnt="' + e.count + '"' : "") +
+        ' title="' + k + (e ? " · " + cur + fmt.money(e.amount) : "") + '"></div>';
+    }
+    let mh = "";
+    let cy = startDate.getFullYear(), cm = startDate.getMonth();
+    const endY = now.getFullYear(), endM = now.getMonth();
+    let mg = 0;
+    while ((cy < endY || (cy === endY && cm <= endM)) && mg++ < 24) {
+      const ms = Date.UTC(cy, cm, 1);
+      if (ms >= startMs && ms <= todayMs) {
+        const col = Math.floor((ms - gridStartMs) / 86400000 / 7);
+        if (col / cols > .88) mh += '<span style="right:' + ((cols - col) / cols * 100).toFixed(2) + '%">' + (cm + 1) + "月</span>";
+        else mh += '<span style="left:' + (col / cols * 100).toFixed(2) + '%">' + (cm + 1) + "月</span>";
+      }
+      cm++; if (cm > 11) { cm = 0; cy++; }
+    }
+    const word = t === "income" ? "收入" : "消费";
+    const def = "近 12 个月 " + cur + fmt.money(total) + " · " + active + " 天有" + word;
+    this._yearDefTip = def;
+    const shortY = s2 => String(s2.slice(2, 4)) + "/" + (+s2.slice(5, 7)) + "/" + (+s2.slice(8, 10));
+    return '<div class="sec-title ins-sec"><span>近 12 个月热力图</span><small>' + shortY(startStr) + " ~ " + shortY(todayStr) + '</small></div>' +
+      '<div class="card ins-year-card" style="--hm-rgb:' + rgb + '">' +
+        '<div class="ins-year-months" id="yearMonths">' + mh + "</div>" +
+        '<div class="ins-year-grid" id="rpYearGrid">' + cells + "</div>" +
+        '<div class="ins-year-foot"><span id="yearHeatTip">' + def + "</span>" +
+          '<span class="hm-legend" style="padding:0"><span>少</span><i></i><i class="yl1"></i><i class="yl2"></i><i class="yl3"></i><i class="yl4"></i><span>多</span></span>' +
+        "</div>" +
+      "</div>";
+  },
+
+  /* 数据小结：6 张洞察卡 */
+  _storiesHtml(R, t, cur, recs, entries, recsDaySet, totalSel) {
+    const word = t === "expense" ? "支出" : "收入";
+    const fmtDate = ymd => +ymd.slice(5, 7) + "月" + +ymd.slice(8, 10) + "日";
+    // 1) 最大一笔
+    let big = null;
+    for (const r of recs) if (!big || r.amount > big.amount) big = r;
+    const bigVal = big ? cur + fmt.money(big.amount) : "—";
+    let bigSub = "该范围暂无" + word;
+    if (big) {
+      const bc = Store.category(big.categoryId) || { name: "未分类" };
+      bigSub = (big.note || bc.name) + " · " + fmtDate(big.date.slice(0, 10));
+    }
+    // 2) 连续记账（当前账本，从今天往前数，今天未记时允许从昨天起算）
+    const allDays = new Set(Store.bookRecords().map(r => r.date.slice(0, 10)));
+    let streak = 0;
+    const d0 = new Date();
+    for (let i = 0; i < 400; i++) {
+      if (allDays.has(fmt.YMD(d0))) streak++;
+      else if (i > 0) break;
+      d0.setDate(d0.getDate() - 1);
+    }
+    // 3) 日均支出 / 日均收入
+    const avg = recsDaySet.size ? totalSel / recsDaySet.size : 0;
+    // 4) 环比：按月对比上月、按年对比上年、其它对比上一等长周期
+    let prevSum = 0, prevName = "上期", prevTitle = "环比上期";
+    const s = (this.range.mode === "all" && R.spanStart) ? R.spanStart : (this.range.mode === "all" ? R.spanEnd : R.start);
+    const e = (this.range.mode === "all" && R.spanEnd) ? R.spanEnd : R.end;
+    if (this.range.mode === "month") {
+      const [Y, M] = R.start.slice(0, 7).split("-").map(Number);
+      const pd = new Date(Y, M - 2, 1);
+      const pm = pd.getFullYear() + "-" + String(pd.getMonth() + 1).padStart(2, "0");
+      const ps = Store.monthSummary(pm);
+      prevSum = t === "expense" ? ps.out : ps.in;
+      prevName = "上月"; prevTitle = "环比上月";
+    } else if (this.range.mode === "year") {
+      const py = +String(R.start.slice(0, 4)) - 1;
+      let s2 = 0;
+      for (const r of Store.rangeRecords(py + "-01-01", py + "-12-31")) if (r.type === t) s2 += r.amount;
+      prevSum = Math.round(s2 * 100) / 100;
+      prevName = "上年"; prevTitle = "环比上年";
+    } else {
+      const startMs = Date.parse(s + "T00:00:00Z"), endMs = Date.parse(e + "T00:00:00Z");
+      const len = Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
+      const pe = new Date(endMs - len * 86400000);
+      const ps = new Date(startMs - len * 86400000);
+      const ep = fmt.YMD(pe), sp = fmt.YMD(ps);
+      let s2 = 0;
+      for (const r of Store.rangeRecords(sp, ep)) if (r.type === t) s2 += r.amount;
+      prevSum = Math.round(s2 * 100) / 100;
+    }
+    let deltaVal = "—", deltaSub = prevName + "暂无数据";
+    if (prevSum > 0) {
+      const delta = (totalSel - prevSum) / prevSum * 100;
+      deltaVal = (delta > 0 ? "+" : "") + delta.toFixed(0) + "%";
+      deltaSub = prevName + word + " " + cur + fmt.money(prevSum);
+    }
+    // 5) 最常分类
+    const top = entries.length ? entries[0] : null;
+    const topVal = top ? top.cat.name : "—";
+    const topSub = top && totalSel > 0 ? "占" + word + " " + (top.amount / totalSel * 100).toFixed(0) + "%" : "暂无数据";
+    // 6) 累计账单
+    const bookRecs = Store.bookRecords();
+    const monthSet = new Set(bookRecs.map(r => r.date.slice(0, 7)));
+    const cards = [
+      ["最大一笔", bigVal, bigSub],
+      ["连续记账", streak + " 天", "每天记一笔，持续积累"],
+      ["日均" + word, cur + fmt.money(avg), recsDaySet.size + " 天有" + word],
+      [prevTitle, deltaVal, deltaSub],
+      [(t === "expense" ? "最常支出分类" : "最常收入分类"), topVal, topSub],
+      ["累计账单", String(bookRecs.length), "共 " + monthSet.size + " 个记账月"]
+    ];
+    return '<div class="ins-stories">' + cards.map(c =>
+      '<div class="card ins-story"><div class="ins-story-k">' + UI.escape(c[0]) + "</div>" +
+      '<div class="ins-story-v">' + UI.escape(c[1]) + "</div>" +
+      '<div class="ins-story-d">' + UI.escape(c[2]) + "</div></div>"
+    ).join("") + "</div>";
+  },
+
+  _dateLabel(key) {
+    const parts = String(key).split("-");
+    return parts.length === 3
+      ? parts[0] + "年" + (+parts[1]) + "月" + (+parts[2]) + "日"
+      : parts[0] + "年" + (+parts[1]) + "月";
+  },
+
+  _dayDetail(key, amt, cnt, t) {
+    const cur = Store.s.settings.currency;
+    UI.sheet({ title: this._dateLabel(key), subLevel: 1 }).body.innerHTML =
+      '<div class="days-note">' +
+      '<div class="dn-row"><span class="dn-k">' + (t === "expense" ? "支出" : "收入") + '金额</span><span class="dn-v">' + cur + UI.escape(String(amt)) + "</span></div>" +
+      '<div class="dn-row"><span class="dn-k">笔数</span><span class="dn-v">' + (+cnt || 0) + " 笔</span></div>" +
+      "</div>";
+  },
+
+  _hmCompact(v) {
+    if (v >= 100000000) return (v / 100000000).toFixed(1).replace(/\.0$/, "") + "亿";
+    if (v >= 10000) return (v / 10000).toFixed(1).replace(/\.0$/, "") + "万";
+    if (v >= 1000) return String(Math.round(v));
+    return String(Math.round(v * 100) / 100);
   }
 };

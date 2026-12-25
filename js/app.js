@@ -1,5 +1,5 @@
 /* ============================================================
- * 应用入口：路由 / 底部 Tab（报表 · 记一笔 · 我的）
+ * 应用入口：路由 / 底部 Tab（洞察 · 记一笔 · 我的）
  * 启动流程：载入状态 → 渲染
  * ============================================================ */
 "use strict";
@@ -94,7 +94,7 @@ const App = {
     }
     bar.classList.remove("hidden");
     const tabs = [
-      { id: "report", icon: "pie", label: "报表" },
+      { id: "report", icon: "pie", label: "洞察" },
       { id: "bills", icon: "list", label: "账单" },
       { id: "mine", icon: "user", label: "我的" }
     ];

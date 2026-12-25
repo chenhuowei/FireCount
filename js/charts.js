@@ -111,5 +111,102 @@ const Charts = {
     ctx.fillText(centerTop, cx, cy + 2);
     ctx.fillStyle = css("--text-3"); ctx.font = "10px sans-serif";
     ctx.fillText(centerSub, cx, cy + 18);
+  },
+
+  _hexA(hex, a) {
+    let h = String(hex || "").trim().replace("#", "");
+    if (h.length === 3) h = h.split("").map(x => x + x).join("");
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return "rgba(255,94,58," + a + ")";
+    const n = parseInt(h, 16);
+    return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+  },
+
+  /* 消费脉冲：心电式波形（data: [{label, v}]），返回几何供悬停定位 */
+  pulse(canvas, data, color) {
+    const { ctx, w, h } = this.setup(canvas);
+    ctx.clearRect(0, 0, w, h);
+    const list = data || [], n = list.length;
+    const geom = { xs: [], hs: [], by: h - 22, step: 0, padL: 8, n: n };
+    if (!n) return geom;
+    const padL = 8, padR = 8, padT = 16, padB = 22;
+    const by = h - padB, plotW = w - padL - padR, step = plotW / n;
+    const mx = Math.max(1, ...list.map(x => x.v));
+    const amp = Math.max(1, by - padT);
+    const xs = [], hs = [];
+    for (let i = 0; i < n; i++) {
+      xs.push(padL + step * (i + .5));
+      hs.push(Math.pow(list[i].v / mx, .72) * amp);
+    }
+    geom.xs = xs; geom.hs = hs; geom.by = by; geom.step = step; geom.padL = padL;
+
+    // 基线
+    ctx.save();
+    if (ctx.setLineDash) ctx.setLineDash([2, 5]);
+    ctx.strokeStyle = "rgba(148,163,184,.32)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, by); ctx.lineTo(w - padR, by); ctx.stroke();
+    ctx.restore();
+
+    // 心电式脉冲波形
+    const q = Math.min(step * .42, 26);
+    const pts = [];
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      const cx = xs[i], hh = hs[i];
+      if (!(list[i].v > 0)) { pts.push([cx, by]); continue; }
+      any = true;
+      pts.push([cx - q, by]);
+      pts.push([cx - q * .42, by - 3]);
+      pts.push([cx - q * .14, by - hh * .16]);
+      pts.push([cx, by - hh]);
+      pts.push([cx + q * .14, by - hh * .16]);
+      pts.push([cx + q * .42, by + Math.min(7, hh * .12)]);
+      pts.push([cx + q, by]);
+    }
+    if (any) {
+      // 渐变色填充
+      ctx.beginPath();
+      ctx.moveTo(padL, by);
+      for (const p of pts) ctx.lineTo(p[0], p[1]);
+      ctx.lineTo(w - padR, by);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, padT, 0, by);
+      grad.addColorStop(0, this._hexA(color, .28));
+      grad.addColorStop(1, this._hexA(color, .015));
+      ctx.fillStyle = grad; ctx.fill();
+
+      // 波形描边 + 发光
+      ctx.beginPath();
+      ctx.moveTo(padL, by);
+      for (const p of pts) ctx.lineTo(p[0], p[1]);
+      ctx.strokeStyle = color; ctx.lineWidth = 1.8;
+      ctx.lineJoin = "round"; ctx.lineCap = "round";
+      ctx.shadowBlur = 10; ctx.shadowColor = color;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // 活跃点
+      for (let i = 0; i < n; i++) {
+        if (!(list[i].v > 0)) continue;
+        const cy = by - hs[i];
+        ctx.beginPath();
+        ctx.arc(xs[i], cy, list[i].v >= mx ? 3.1 : 2, 0, Math.PI * 2);
+        ctx.fillStyle = list[i].v >= mx ? "#fff" : color;
+        ctx.shadowBlur = list[i].v >= mx ? 14 : 7; ctx.shadowColor = color;
+        ctx.fill(); ctx.shadowBlur = 0;
+      }
+    }
+
+    // x 轴标签：首 / 中 / 尾
+    ctx.fillStyle = "rgba(139,150,187,.9)";
+    ctx.font = "9px sans-serif";
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left"; ctx.fillText(list[0].label, padL, h - 6);
+    ctx.textAlign = "right"; ctx.fillText(list[n - 1].label, w - padR, h - 6);
+    if (n > 6) {
+      const k = Math.floor(n / 2);
+      ctx.textAlign = "center"; ctx.fillText(list[k].label, xs[k], h - 6);
+    }
+    return geom;
   }
 };
