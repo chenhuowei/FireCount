@@ -11,8 +11,6 @@ const ViewsReport = {
   pulseG: "day",     // 消费脉冲：day=最近60日 | week=最近8星期 | month=最近6个月
   range: { mode: "month", month: null, year: null, start: null, end: null }, // 查询范围
   _pulseData: null,
-  _pulseGeom: null,
-  _yearDaily: null,
   _yearDefTip: "",
 
   /* 计算当前范围的 [start,end] 与标题 */
@@ -157,7 +155,9 @@ const ViewsReport = {
     const totalSel = t === "expense" ? sum.out : sum.in;
     const typeColor = this._themeColor(t === "income" ? "--income" : "--expense", t === "income" ? "#2BB673" : "#FF5E3A");
     const typeRgb = this._hexToRgb(typeColor);
-    const focusM = this._focusMonth(R);
+    const focusM = this._focusMonth(R, all);
+    const bookRecs = Store.bookRecords();
+    const monthSums = this._monthSummaries(bookRecs);
 
     /* KPI */
     const maxOne = recs.length ? Math.max(...recs.map(r => r.amount)) : 0;
@@ -180,15 +180,15 @@ const ViewsReport = {
       "</div>";
 
     /* 消费脉冲 */
-    const pulse = this._pulseSeries(t);
+    const pulse = this._pulseSeries(t, bookRecs);
     this._pulseData = pulse;
     html += this._pulseCard(t, pulse, typeColor);
 
     /* 消费热力日历（近 30 天） */
-    html += this._heatCalendarCard(t, typeRgb);
+    html += this._heatCalendarCard(t, typeRgb, bookRecs);
 
     /* 近 12 个月热力图 */
-    html += this._yearHeatCard(t, typeRgb, cur);
+    html += this._yearHeatCard(t, typeRgb, cur, bookRecs);
 
     /* 分类排行 */
     const maxAmt = entries.length ? entries[0].amount : 0;
@@ -207,11 +207,11 @@ const ViewsReport = {
       "</div>";
 
     /* 近 6 个月趋势（柱状图，位于分类排行之后） */
-    html += this._trendCard(focusM);
+    html += this._trendCard(focusM, monthSums);
 
     /* 数据小结（6 张洞察卡） */
     html += '<div class="sec-title ins-sec"><span>数据小结</span><small>' + (t === "expense" ? "支出" : "收入") + "观察</small></div>" +
-      this._storiesHtml(R, t, cur, recs, entries, recsDaySet, totalSel);
+      this._storiesHtml(R, t, cur, recs, entries, recsDaySet, totalSel, bookRecs, monthSums);
 
     host.innerHTML = html;
 
@@ -286,12 +286,12 @@ const ViewsReport = {
   },
 
   /* 焦点月份：按月=所选月；其它范围优先区间内最近有账单的月份 */
-  _focusMonth(R) {
+  _focusMonth(R, rangeRecs) {
     if (this.range.mode === "month") return R.start.slice(0, 7);
     const todayM = fmt.curMonth();
     if (R.start <= todayM + "-01" && R.end >= todayM + "-01") return todayM;
     let latest = "";
-    for (const r of Store.rangeRecords(R.start, R.end)) {
+    for (const r of (rangeRecs || [])) {
       const m = r.date.slice(0, 7);
       if (m > latest && m <= todayM) latest = m;
     }
@@ -323,15 +323,28 @@ const ViewsReport = {
     return /^#[0-9a-fA-F]{6}$/.test(s) ? s : "#FF7A2E";
   },
 
+  /* 当前账本月度收支汇总：一次遍历供趋势、环比复用 */
+  _monthSummaries(bookRecs) {
+    const map = new Map();
+    for (const r of bookRecs) {
+      if (r.type !== "income" && r.type !== "expense") continue;
+      const m = r.date.slice(0, 7);
+      let e = map.get(m);
+      if (!e) { e = { in: 0, out: 0 }; map.set(m, e); }
+      if (r.type === "income") e.in += r.amount; else e.out += r.amount;
+    }
+    return map;
+  },
+
   /* 近 6 个月趋势柱图（收入 / 支出） */
-  _trendCard(focusM) {
+  _trendCard(focusM, monthSums) {
     const [ay, am] = focusM.split("-").map(Number);
     const cols = [];
     let mx = 1;
     for (let i = 5; i >= 0; i--) {
       const d = new Date(ay, am - 1 - i, 1);
       const m = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-      const s = Store.monthSummary(m);
+      const s = monthSums.get(m) || { in: 0, out: 0 };
       cols.push({ label: (d.getMonth() + 1) + "月", in: s.in, out: s.out });
       if (s.in > mx) mx = s.in;
       if (s.out > mx) mx = s.out;
@@ -349,13 +362,13 @@ const ViewsReport = {
   },
 
   /* 消费脉冲数据：按日=最近 60 日 / 按星期=最近 8 星期 / 按月=最近 6 个月 */
-  _pulseSeries(t) {
+  _pulseSeries(t, bookRecs) {
     const now = new Date();
     const pad2 = n => String(n).padStart(2, "0");
     const utc = ymd => Date.parse(ymd + "T00:00:00Z");
     const todayStr = fmt.YMD(now);
     const todayMs = utc(todayStr);
-    const recs = Store.bookRecords().filter(r => r.type === t);
+    const recs = bookRecs.filter(r => r.type === t);
     const arr = [];
     if (this.pulseG === "week") {
       // 最近 8 星期（本周一为最后一格；周一~周日为一周）
@@ -446,7 +459,6 @@ const ViewsReport = {
     const data = this._pulseData || [];
     if (!canvas) return;
     const g = Charts.pulse(canvas, data, color);
-    this._pulseGeom = g;
     const tip = UI.$("#pulseTip");
     if (canvas.addEventListener) {
       canvas.addEventListener("pointermove", e => {
@@ -466,13 +478,13 @@ const ViewsReport = {
   },
 
   /* 消费热力日历（近 30 天，7 列日历格） */
-  _heatCalendarCard(t, rgb) {
+  _heatCalendarCard(t, rgb, bookRecs) {
     const now = new Date();
     const todayStr = fmt.YMD(now);
     const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
     const startStr = fmt.YMD(startDate);
     const daily = new Map();
-    for (const r of Store.bookRecords()) {
+    for (const r of bookRecs) {
       if (r.type !== t) continue;
       const k = r.date.slice(0, 10);
       if (k < startStr || k > todayStr) continue;
@@ -515,7 +527,7 @@ const ViewsReport = {
   },
 
   /* 近 12 个月热力图（GitHub 周格风格，7 行 × 周列，滚动 365 天） */
-  _yearHeatCard(t, rgb, cur) {
+  _yearHeatCard(t, rgb, cur, bookRecs) {
     const now = new Date();
     const pad2 = n => String(n).padStart(2, "0");
     const todayStr = fmt.YMD(now);
@@ -524,7 +536,7 @@ const ViewsReport = {
     const utc = s => Date.parse(s + "T00:00:00Z");
     const startMs = utc(startStr), todayMs = utc(todayStr);
     const daily = new Map();
-    for (const r of Store.bookRecords()) {
+    for (const r of bookRecs) {
       if (r.type !== t) continue;
       const k = r.date.slice(0, 10);
       if (k < startStr || k > todayStr) continue;
@@ -532,7 +544,6 @@ const ViewsReport = {
       if (e) { e.amount += r.amount; e.count++; }
       else daily.set(k, { amount: r.amount, count: 1 });
     }
-    this._yearDaily = daily;
     let total = 0, active = 0, max = 0;
     for (const e of daily.values()) {
       total += e.amount;
@@ -569,7 +580,7 @@ const ViewsReport = {
       const ms = Date.UTC(cy, cm, 1);
       if (ms >= startMs && ms <= todayMs) {
         const col = Math.floor((ms - gridStartMs) / 86400000 / 7);
-        if (col / cols > .88) mh += '<span style="right:' + ((cols - col) / cols * 100).toFixed(2) + '%">' + (cm + 1) + "月</span>";
+        if (col / cols > .88) mh += '<span style="right:0">' + (cm + 1) + "月</span>";
         else mh += '<span style="left:' + (col / cols * 100).toFixed(2) + '%">' + (cm + 1) + "月</span>";
       }
       cm++; if (cm > 11) { cm = 0; cy++; }
@@ -589,7 +600,7 @@ const ViewsReport = {
   },
 
   /* 数据小结：6 张洞察卡 */
-  _storiesHtml(R, t, cur, recs, entries, recsDaySet, totalSel) {
+  _storiesHtml(R, t, cur, recs, entries, recsDaySet, totalSel, bookRecs, monthSums) {
     const word = t === "expense" ? "支出" : "收入";
     const fmtDate = ymd => +ymd.slice(5, 7) + "月" + +ymd.slice(8, 10) + "日";
     // 1) 最大一笔
@@ -602,7 +613,7 @@ const ViewsReport = {
       bigSub = (big.note || bc.name) + " · " + fmtDate(big.date.slice(0, 10));
     }
     // 2) 连续记账（当前账本，从今天往前数，今天未记时允许从昨天起算）
-    const allDays = new Set(Store.bookRecords().map(r => r.date.slice(0, 10)));
+    const allDays = new Set(bookRecs.map(r => r.date.slice(0, 10)));
     let streak = 0;
     const d0 = new Date();
     for (let i = 0; i < 400; i++) {
@@ -620,23 +631,32 @@ const ViewsReport = {
       const [Y, M] = R.start.slice(0, 7).split("-").map(Number);
       const pd = new Date(Y, M - 2, 1);
       const pm = pd.getFullYear() + "-" + String(pd.getMonth() + 1).padStart(2, "0");
-      const ps = Store.monthSummary(pm);
-      prevSum = t === "expense" ? ps.out : ps.in;
+      const ps = monthSums.get(pm) || { in: 0, out: 0 };
+      prevSum = Math.round((t === "expense" ? ps.out : ps.in) * 100) / 100;
       prevName = "上月"; prevTitle = "环比上月";
     } else if (this.range.mode === "year") {
       const py = +String(R.start.slice(0, 4)) - 1;
+      const prefix = py + "-";
       let s2 = 0;
-      for (const r of Store.rangeRecords(py + "-01-01", py + "-12-31")) if (r.type === t) s2 += r.amount;
+      for (const [mk, ms2] of monthSums) {
+        if (mk.indexOf(prefix) === 0) s2 += t === "expense" ? ms2.out : ms2.in;
+      }
       prevSum = Math.round(s2 * 100) / 100;
       prevName = "上年"; prevTitle = "环比上年";
     } else {
       const startMs = Date.parse(s + "T00:00:00Z"), endMs = Date.parse(e + "T00:00:00Z");
       const len = Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
-      const pe = new Date(endMs - len * 86400000);
-      const ps = new Date(startMs - len * 86400000);
-      const ep = fmt.YMD(pe), sp = fmt.YMD(ps);
+      const fmtUTC = ms => {
+        const d = new Date(ms);
+        return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
+      };
+      const ep = fmtUTC(endMs - len * 86400000), sp = fmtUTC(startMs - len * 86400000);
       let s2 = 0;
-      for (const r of Store.rangeRecords(sp, ep)) if (r.type === t) s2 += r.amount;
+      for (const r of bookRecs) {
+        if (r.type !== t) continue;
+        const d = r.date.slice(0, 10);
+        if (d >= sp && d <= ep) s2 += r.amount;
+      }
       prevSum = Math.round(s2 * 100) / 100;
     }
     let deltaVal = "—", deltaSub = prevName + "暂无数据";
@@ -650,7 +670,6 @@ const ViewsReport = {
     const topVal = top ? top.cat.name : "—";
     const topSub = top && totalSel > 0 ? "占" + word + " " + (top.amount / totalSel * 100).toFixed(0) + "%" : "暂无数据";
     // 6) 累计账单
-    const bookRecs = Store.bookRecords();
     const monthSet = new Set(bookRecs.map(r => r.date.slice(0, 7)));
     const cards = [
       ["最大一笔", bigVal, bigSub],

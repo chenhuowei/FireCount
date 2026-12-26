@@ -900,7 +900,7 @@ canvas.chart { width: 100%; display: block; }
 }
 .rp-datefld:active { background: var(--brand-soft, #FFF1E8); color: var(--brand); }
 
-/* ---------- 洞察 · 消费热力日历（焦点月，7 列日历格） ---------- */
+/* ---------- 洞察 · 消费热力日历（近 30 天，7 列日历格） ---------- */
 .hm-card { padding: 2px 0 4px; }
 .hm-wrap { padding: 8px 12px 4px; }
 .hm-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 4px; }
@@ -937,7 +937,7 @@ canvas.chart { width: 100%; display: block; }
 .hm-legend i.yl3 { background: rgba(var(--hm-rgb, 255, 94, 58), .62); }
 .hm-legend i.yl4 { background: rgba(var(--hm-rgb, 255, 94, 58), .92); }
 
-/* ---------- 洞察 · 近 6 个月趋势 / 消费脉冲 / 全年热力图 / 数据故事 ---------- */
+/* ---------- 洞察 · 近 6 个月趋势 / 消费脉冲 / 近 12 个月热力图 / 数据小结 ---------- */
 .ins-sec { margin: 10px 4px 6px; padding: 0; font-size: 15px; font-weight: 700; color: var(--text-1); }
 .ins-sec small { font-size: 11px; font-weight: 400; color: var(--text-3); }
 .ins-trend { padding: 12px 12px 10px; }

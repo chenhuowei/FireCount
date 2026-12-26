@@ -443,17 +443,6 @@ const Store = {
     }
     return [...map.values()].map(e => ({ ...e, amount: Math.round(e.amount * 100) / 100 })).sort((a, b) => b.amount - a.amount);
   },
-  trend(months) { // 最近 N 个月收支
-    const out = [];
-    const base = new Date(); 
-    for (let i = months - 1; i >= 0; i--) {
-      const d = new Date(base.getFullYear(), base.getMonth() - i, 1);
-      const m = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-      const sum = this.monthSummary(m);
-      out.push({ month: m, label: (d.getMonth() + 1) + "月", in: sum.in, out: sum.out });
-    }
-    return out;
-  },
   dayGroups(month, filterAccountId) {
     const groups = new Map();
     for (const r of this.monthRecords(month)) {

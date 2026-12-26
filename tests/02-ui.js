@@ -184,6 +184,75 @@ test('消费脉冲：按日(60日) / 按星期(8周) / 按月(6个月)切换', (
   ViewsReport.pulseG = 'day';
 });
 
+test('消费脉冲分桶边界：60日 / 8周 / 6个月', () => {
+  const dayStr = off => { const d = new Date(); d.setDate(d.getDate() + off); return fmt.YMD(d) + ' 12:00'; };
+  const add = (amount, date) => S.addRecord({ type: 'expense', amount, categoryId: 'ce_canyin', accountId: S.s.accounts[0].id, date });
+  resetState();
+  add(10, dayStr(-59)); add(20, dayStr(-60)); add(30, dayStr(0));
+  ViewsReport.range = { mode: 'month', month: null, year: null, start: null, end: null };
+  ViewsReport.type = 'expense'; ViewsReport.pulseG = 'day';
+  ViewsReport.render(header(), main());
+  eq(ViewsReport._pulseData[0].v, 10, '第 60 天（今天-59）应计入首格');
+  eq(ViewsReport._pulseData[59].v, 30, '今天应计入末格');
+  ok(!ViewsReport._pulseData.some(x => x.v === 20), '今天-60 应排除在 60 日窗口外');
+
+  resetState();
+  const now = new Date();
+  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const monStr = offDays => { const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + offDays); return fmt.YMD(d) + ' 12:00'; };
+  add(11, monStr(-49)); add(22, monStr(-50)); add(33, monStr(0));
+  ViewsReport.pulseG = 'week';
+  ViewsReport.render(header(), main());
+  eq(ViewsReport._pulseData.length, 8);
+  eq(ViewsReport._pulseData[0].v, 11, '8 周窗口第 1 周应从最早那周一开始');
+  eq(ViewsReport._pulseData[7].v, 33, '本周记录应落入最后一格');
+  ok(!ViewsReport._pulseData.some(x => x.v === 22), '更早一周应排除');
+
+  resetState();
+  const monthStr = off => { const d = new Date(now.getFullYear(), now.getMonth() - off, 10); return fmt.YMD(d) + ' 12:00'; };
+  add(44, monthStr(0)); add(55, monthStr(5)); add(66, monthStr(6));
+  ViewsReport.pulseG = 'month';
+  ViewsReport.render(header(), main());
+  eq(ViewsReport._pulseData.length, 6);
+  eq(ViewsReport._pulseData[0].v, 55, '5 个月前应落入首格');
+  eq(ViewsReport._pulseData[5].v, 44, '本月应落入末格');
+  ok(!ViewsReport._pulseData.some(x => x.v === 66), '6 个月前应排除');
+  ViewsReport.pulseG = 'day';
+});
+test('近30天热力日历与近12个月热力图边界', () => {
+  const dayStr = off => { const d = new Date(); d.setDate(d.getDate() + off); return fmt.YMD(d) + ' 12:00'; };
+  const ymdOff = off => { const d = new Date(); d.setDate(d.getDate() + off); return fmt.YMD(d); };
+  const add = (amount, date) => S.addRecord({ type: 'expense', amount, categoryId: 'ce_canyin', accountId: S.s.accounts[0].id, date });
+  resetState();
+  add(100, dayStr(-29)); add(50, dayStr(-30)); add(200, dayStr(0)); add(77, dayStr(-364)); add(88, dayStr(-365));
+  ViewsReport.range = { mode: 'month', month: null, year: null, start: null, end: null };
+  ViewsReport.type = 'expense'; ViewsReport.pulseG = 'day';
+  ViewsReport.render(header(), main());
+  eq(main().querySelectorAll('#rpHeat .hm-cell[data-hm]').length, 30, '热力日历应渲染 30 天');
+  eq(main().querySelector('#rpHeat [data-hm="' + ymdOff(-29) + '"]').dataset.amt, '100.00', '今天-29 应计入 30 天热力日历');
+  eq(main().querySelector('#rpHeat [data-hm="' + ymdOff(0) + '"]').dataset.amt, '200.00', '今天金额应正确');
+  ok(!main().querySelector('#rpHeat [data-hm="' + ymdOff(-30) + '"]'), '今天-30 不应在 30 天格中');
+  eq(main().querySelector('#rpYearGrid [data-k="' + ymdOff(-364) + '"]').dataset.amt, '77.00', '今天-364 应计入近 12 个月热力图');
+  const out = main().querySelector('#rpYearGrid [data-k="' + ymdOff(-365) + '"]');
+  ok(!out || out.dataset.in === '0' || !out.dataset.amt, '今天-365 应排除在近 12 个月外');
+  eq(main().querySelector('#rpYearGrid [data-k="' + ymdOff(0) + '"]').dataset.amt, '200.00', '今天年热力金额应正确');
+  eq(main().querySelectorAll('#rpYearGrid .ycell[data-in="1"]').length, 365, '近 12 个月应为 365 个日期格');
+  ok(UI.$('#yearHeatTip').textContent.includes('427.00'), '近 12 个月合计应包含窗口内 427.00');
+});
+test('数据小结：自定义区间环比上期取上等长周期', () => {
+  resetState();
+  const add = (amount, date) => S.addRecord({ type: 'expense', amount, categoryId: 'ce_canyin', accountId: S.s.accounts[0].id, date });
+  add(100, '2026-03-10 12:00');
+  add(50, '2026-02-20 12:00');
+  add(999, '2026-02-16 12:00');
+  ViewsReport.range = { mode: 'custom', start: '2026-03-05', end: '2026-03-20' };
+  ViewsReport.type = 'expense';
+  ViewsReport.render(header(), main());
+  const stories = [...main().querySelectorAll('.ins-story')].map(el => el.textContent);
+  const delta = stories.find(x => x.indexOf('环比上期') === 0);
+  ok(delta && delta.includes('+100%') && delta.includes('¥50.00'), '环比上期应对比 2/17~3/4 的 50 元，实际 ' + delta);
+  ok(!delta.includes('999'), '前区间之外金额不应计入');
+});
 test('区间统计与月统计口径一致', () => {
   resetState(); S.seedDemo();
   const m = App.viewMonth || fmt.curMonth();

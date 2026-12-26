@@ -36,7 +36,7 @@ rw('js/views-mine.js', s => s
 rw('android/BUILD.md', s => s.replace(/VC=\d+ VN=[\d.]+/g, `VC=${code} VN=${ver}`));
 rw('README.md', s => s
   .replace(/versionCode \d+ · versionName [\d.]+/, `versionCode ${code} · versionName ${ver}`)
-  .replace(/小伙记账-[\d.]+\.apk/g, `小伙记账-${ver}.apk`));
+  .replace(/小伙记账-v?[\d.]+\.apk/g, `小伙记账-v${ver}.apk`));
 rw('index.html', s => s.replace(/\?v=\d+/g, `?v=${newRes}`));
 
 console.log(`版本升级：${oldVer} → ${ver}（versionCode ${code}，资源 v${newRes}）`);

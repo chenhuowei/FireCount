@@ -1,8 +1,47 @@
-# 小伙记账 · FireCount
+<p align="center">
+  <img src="img/appicon.png" width="96" alt="小伙记账应用图标">
+</p>
 
-一款参考口袋记账核心功能实现的个人记账应用——零框架、零构建，原生 JavaScript，浏览器直接运行，亦可一键打包为 Android APK。
+<h1 align="center">小伙记账 · FireCount</h1>
 
-> APK 构建指南 → [android/BUILD.md](android/BUILD.md)
+<p align="center">
+  <strong>零框架 · 零构建 · 纯本地 · 离线可用</strong><br>
+  原生 JavaScript 记账应用，约 310 KB Android APK；打开即记，不注册账号，数据只存在你的设备。
+</p>
+
+<p align="center">
+  <a href="android/BUILD.md">📦 APK 构建指南</a> ·
+  <a href="tests/README.md">🧪 测试说明</a> ·
+  <a href="#功能总览">✨ 功能总览</a>
+</p>
+
+> 一款参考口袋记账核心功能实现的个人记账应用——零框架、零构建，原生 JavaScript SPA，浏览器直接运行，亦可一键打包为 Android APK。
+
+---
+
+## ✨ 为什么用小伙记账
+
+- 🧮 **像按计算器一样记账**：24 类图标宫格 + 4×4 计算器键盘，`12+8−2` 实时连算，单手完成一笔记账
+- 📊 **不止是流水账**：消费脉冲、近 30 天热力日历、近 12 个月热力图、分类排行、近 6 个月趋势与数据小结，一眼看清钱花在哪
+- 🔒 **数据只存在你的设备**：本地 SQLite / localStorage 持久化 + 备份槽兜底；不注册账号，不强制上云
+- 🎨 **三套主题**：浅色 / 深色 / 液态玻璃，统一布局与配色
+- 🗂 **记账该有的都有**：多账本、多账户（信用卡/储蓄/投资等）、月与分类预算、标签、最多 3 张附件、日历视图、全文搜索、CSV / JSON / XLSX 导入导出
+- ☁️ **可选云备份**：Android 版支持坚果云 WebDAV 自动备份，以及指纹 / PIN 应用锁
+
+## 📱 界面预览
+
+<table>
+<tr>
+<td align="center"><img src="docs/demo/insight.png" width="240" alt="洞察页：消费脉冲与近 30 天热力日历"><br><sub>洞察 · 消费脉冲 + 热力日历</sub></td>
+<td align="center"><img src="docs/demo/insight-stats.png" width="240" alt="近 12 个月热力图、分类排行与近 6 个月趋势"><br><sub>近 12 个月热力图 + 分类排行</sub></td>
+<td align="center"><img src="docs/demo/insight-dark.png" width="240" alt="深色主题洞察页"><br><sub>深色主题</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/demo/insight-glass.jpg" width="240" alt="液态玻璃主题洞察页"><br><sub>液态玻璃主题</sub></td>
+<td align="center"><img src="docs/demo/bills.png" width="240" alt="账单列表按天分组"><br><sub>账单 · 日小计与明细</sub></td>
+<td align="center"><img src="docs/demo/add.png" width="240" alt="记一笔：分类宫格与计算器键盘"><br><sub>记一笔 · 宫格 + 计算器键盘</sub></td>
+</tr>
+</table>
 
 ---
 
@@ -17,7 +56,7 @@
 | 技术栈 | 原生 JavaScript SPA（无框架、无构建步骤，约 4000 行）+ 单 Activity WebView 壳 |
 | 运行时依赖 | 仅 SheetJS mini 0.20.3（XLSX 解析，Apache-2.0） |
 | 权限 | `INTERNET`（仅 WebDAV 同步）、`USE_FINGERPRINT` |
-| 自动化测试 | 180 项（jsdom + 原生桥 mock，`npm test` 一键运行） |
+| 自动化测试 | 186 项（jsdom + 原生桥 mock，`npm test` 一键运行） |
 
 ## 快速开始
 
@@ -31,7 +70,7 @@ npm install && npm test
 ```
 
 - 首次打开为空账本，点「载入演示数据」可生成近 3 个月示例账单与预算
-- Android APK：`cd android && ./build.sh`（详见 BUILD.md），产物按版本号命名：`小伙记账-1.1.5.apk`
+- Android APK：`cd android && ./build.sh`（详见 BUILD.md），产物按版本号命名：`小伙记账-v1.1.5.apk`
 
 ---
 
@@ -45,7 +84,7 @@ npm install && npm test
 |---|---|---|
 | 任意编辑器 | — | 改 js/css/html（原生 JS，无框架） |
 | Node.js | ≥ 18 | 本地预览服务器与自动化测试 |
-| npm（jsdom） | 仅测试用 | `npm install && npm test`（180 项） |
+| npm（jsdom） | 仅测试用 | `npm install && npm test`（186 项） |
 
 ```bash
 npm run serve   # 本地预览 http://127.0.0.1:8765
@@ -68,7 +107,7 @@ cd android
 ANDROID_BT=<build-tools-34 目录> ANDROID_JAR=<android.jar 路径> KS_PASS=<签名密码> ./build.sh
 ```
 
-产物：`小伙记账-<版本>.apk`。首次构建自动生成签名密钥库（**务必自行备份**，丢失后只能卸载重装）。
+产物：`小伙记账-v<版本>.apk`。首次构建自动生成签名密钥库（**务必自行备份**，丢失后只能卸载重装）。
 
 ### 图标
 
@@ -139,10 +178,11 @@ ANDROID_BT=<build-tools-34 目录> ANDROID_JAR=<android.jar 路径> KS_PASS=<签
 | 按月（默认当前月） | 当月 | ‹ › 逐月切换；**点击标题弹滚轮直选** |
 | 按年 | 全年 | ‹ › 逐年切换；**点击标题弹年份滚轮直选** |
 | 自定义 | 任意起止日期（精确到日，自动纠错） | 起止字段点击弹日历式选择器（日历头支持年月滚轮快切） |
-| 全部 | 当前账本所有账单（不限时间） | 无折线趋势图 |
+| 全部 | 当前账本所有账单（不限时间） | — |
 
-- 洞察模块：消费脉冲（Canvas 心电波形：按日最近 60 日 / 按星期最近 8 周 / 按月最近 6 个月）、消费热力日历（近 30 天）、近 12 个月热力图（7 行 × 周列）、分类排行、近 6 个月趋势柱图、数据小结（6 张卡片，除零保护）
-- KPI：总额 / 笔数 / 最高单笔 / 记账天数（占区间总天数）
+- 范围查询作用于：KPI、分类排行，以及数据小结中的范围统计（最大一笔 / 日均 / 环比 / 最常分类）；近 6 个月趋势以当前焦点月（所选月份或区间内最近有账单月份）为锚点
+- 固定按今天滚动的模块：消费脉冲（Canvas 心电波形：按日最近 60 日 / 按星期最近 8 周 / 按月最近 6 个月）、消费热力日历（近 30 天）、近 12 个月热力图（7 行 × 周列，滚动 365 天）
+- 数据小结：6 张洞察卡（最大一笔 / 连续记账 / 日均支出或收入 / 环比上期 / 最常分类 / 累计账单），除零保护
 
 ### 数据导入导出
 
@@ -202,7 +242,7 @@ firecount/
 │   ├── ui.js                  # 弹层（主/子分级单例）/toast/确认框/日期与年月选择器
 │   ├── lock.js                # 应用锁（PIN + 指纹 + 找回）
 │   ├── webdav.js              # 坚果云同步、自动备份策略、防丢失双存储
-│   ├── charts.js              # 纯 JS 图表（饼图/折线/进度环）
+│   ├── charts.js              # 纯 JS 图表（进度环 / 消费脉冲）
 │   ├── views-*.js             # 页面：账单(含日历/搜索)/记一笔/洞察/钱包/我的
 │   └── app.js                 # 路由、Tab 条件渲染、快捷方式分发、边缘滑动返回
 ├── android/
@@ -215,7 +255,7 @@ firecount/
 │           · 指纹认证桥（FingerprintManager + CancellationSignal）
 │           · WebDAV HTTP 代理（反射支持 PROPFIND/MKCOL，标准 UA）
 │           · 快捷方式分发                     · 边缘滑动/返回键逐级返回
-├── tests/                     # 自动化测试（jsdom，180 项）
+├── tests/                     # 自动化测试（jsdom，186 项）
 └── android/app/res/           # 应用图标资源（mipmap）
 ```
 
@@ -230,14 +270,14 @@ firecount/
 
 ```bash
 npm install     # 首次：安装 jsdom（仅测试用）
-npm test        # 全量 180 项（静态审查 + 核心/UI/APK/资源五套）
+npm test        # 全量 186 项（静态审查 + 核心/UI/APK/资源五套）
 ```
 
 | 套件 | 项数 | 覆盖 |
 |---|---|---|
 | 静态审查 | — | 缺失方法/图标、死代码 CSS、调试残留 |
 | 核心逻辑 | 63 | 数据层、记账 CRUD、统计口径、导入导出（含转账回环）、账本/标签/分类、搜索、备份安全 |
-| UI 交互 | 45 | 路由 Tab、页面渲染、报表三模式、记一笔布局、子弹层机制、清空确认码、XSS 边界、分页整天 |
+| UI 交互 | 51 | 路由 Tab、页面渲染、洞察模块、记一笔布局、子弹层机制、清空确认码、XSS 边界、分页整天 |
 | APK 环境 | 47 | PIN+指纹、SQLite 持久化、WebDAV 全链路（含 401/403/501 场景）、自动备份去抖与防循环、写失败感知 |
 | 资源与样式 | 25 | 文件完整性、图标体系、CSS 完整性、主题切换、版本/字段一致性、ES2020 兼容守卫 |
 
